@@ -25,29 +25,49 @@ td.n,th.n{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums;
 td.d{white-space:nowrap;color:var(--mut)}
 .in{color:var(--in)}.out{color:var(--out)}
 .tag{font-size:.75rem;color:var(--acc);border:1px solid var(--line);border-radius:4px;padding:0 5px;margin-right:6px}
+p.lang{text-align:right;font-size:.85rem;margin:0}p.lang a{color:var(--mut)}
 footer{color:var(--mut);font-size:.85rem;margin-top:28px;max-width:62ch}
 </style>
 </head>
 <body>
 <main>
-<h1>Fondos de Lightning Stacker Space</h1>
-<p class="lead">Saldos y movimientos de las carteras de la comunidad, en sats. Solo lectura: esta página se genera a partir del libro contable y no permite mover fondos. <span lang="en">Read-only view of the community wallets.</span></p>
+<p class="lang"><a id="lang" href="./?lang=en">English</a></p>
+<h1 id="h1">Fondos de Lightning Stacker Space</h1>
+<p class="lead" id="lead">Saldos y movimientos de las carteras de la comunidad, en sats. Solo lectura: esta página se genera a partir del libro contable y no permite mover fondos.</p>
 <p class="total" id="total">…</p>
 <div id="wallets"></div>
-<footer><span id="foot"></span> <a href="logout" style="color:inherit">Salir</a></footer>
+<footer><span id="foot"></span> <a id="out" href="logout" style="color:inherit">Salir</a></footer>
 </main>
 <script>
-const nf = new Intl.NumberFormat('es-MX', {maximumFractionDigits: 0});
+const L = document.documentElement.lang === 'en' ? 'en' : 'es';
+const S = {
+  es: {title: 'Fondos · Lightning Stacker Space', h1: 'Fondos de Lightning Stacker Space',
+       lead: 'Saldos y movimientos de las carteras de la comunidad, en sats. Solo lectura: esta página se genera a partir del libro contable y no permite mover fondos.',
+       total: 'sats en total', date: 'Fecha', memo: 'Concepto', out: 'Salir', other: ['en', 'English'],
+       updated: 'Actualizado: ', backing: ' UTC. Los fondos que respaldan estos saldos están en custodia fuera de línea.',
+       fail: 'No se pudieron cargar los datos.', nf: 'es-MX'},
+  en: {title: 'Funds · Lightning Stacker Space', h1: 'Lightning Stacker Space funds',
+       lead: 'Balances and payments of the community wallets, in sats. Read-only: this page is generated from the ledger and cannot move funds.',
+       total: 'sats in total', date: 'Date', memo: 'Memo', out: 'Log out', other: ['es', 'Español'],
+       updated: 'Updated: ', backing: ' UTC. The funds backing these balances are held offline.',
+       fail: 'The data could not be loaded.', nf: 'en-US'},
+}[L];
+document.title = S.title;
+document.getElementById('h1').textContent = S.h1;
+document.getElementById('lead').textContent = S.lead;
+document.getElementById('out').textContent = S.out;
+const lg = document.getElementById('lang'); lg.href = './?lang=' + S.other[0]; lg.lang = S.other[0]; lg.textContent = S.other[1];
+const nf = new Intl.NumberFormat(S.nf, {maximumFractionDigits: 0});
 const el = (t, c, s) => { const e = document.createElement(t); if (c) e.className = c; if (s != null) e.textContent = s; return e; };
 fetch('data.json', {cache: 'no-store'}).then(r => r.json()).then(d => {
   const sum = d.wallets.reduce((a, w) => a + w.balance_sat, 0);
-  const t = document.getElementById('total'); t.textContent = nf.format(Math.floor(sum)) + ' '; t.append(el('small', '', 'sats en total'));
+  const t = document.getElementById('total'); t.textContent = nf.format(Math.floor(sum)) + ' '; t.append(el('small', '', S.total));
   const root = document.getElementById('wallets');
   for (const w of d.wallets) {
     const card = el('section', 'card'), head = el('div', 'head');
     head.append(el('h2', '', w.name), el('span', 'bal', nf.format(Math.floor(w.balance_sat)) + ' sats'));
     const tb = el('table'), hr = el('tr');
-    hr.append(el('th', '', 'Fecha'), el('th', '', 'Concepto'), el('th', 'n', 'Sats'));
+    hr.append(el('th', '', S.date), el('th', '', S.memo), el('th', 'n', 'Sats'));
     tb.append(hr);
     for (const p of w.payments) {
       const tr = el('tr'), memo = el('td');
@@ -60,8 +80,8 @@ fetch('data.json', {cache: 'no-store'}).then(r => r.json()).then(d => {
     const sc = el('div', 'scroll'); sc.append(tb);
     card.append(head, sc); root.append(card);
   }
-  document.getElementById('foot').textContent = 'Actualizado: ' + (d.updated || '').replace('T', ' ').slice(0, 16) + ' UTC. Los fondos que respaldan estos saldos están en custodia fuera de línea.';
-}).catch(() => { document.getElementById('total').textContent = 'No se pudieron cargar los datos.'; });
+  document.getElementById('foot').textContent = S.updated + (d.updated || '').replace('T', ' ').slice(0, 16) + S.backing;
+}).catch(() => { document.getElementById('total').textContent = S.fail; });
 </script>
 </body>
 </html>
