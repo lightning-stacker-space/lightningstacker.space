@@ -662,26 +662,22 @@ class Handler(BaseHTTPRequestHandler):
         tmp.replace(DATA_FILE)
         self.send(200, "ok", "text/plain")
 
-
-def _put_roster(self, token):
-    if not hmac.compare_digest(token.encode(), ROSTER_TOKEN.encode()):
-        return self.send(401, "unauthorized", "text/plain")
-    length = int(self.headers.get("Content-Length") or 0)
-    if not 0 < length <= 200_000:
-        return self.send(413, "bad size", "text/plain")
-    try:
-        ids = json.loads(self.rfile.read(length))["telegram_ids"]
-        assert isinstance(ids, list) and all(isinstance(i, int) and i > 0 for i in ids)
-    except Exception:
-        return self.send(400, "not a valid roster", "text/plain")
-    ROSTER_FILE.parent.mkdir(parents=True, exist_ok=True)
-    tmp = ROSTER_FILE.with_suffix(".tmp")
-    tmp.write_text(json.dumps({"telegram_ids": sorted(set(ids)), "received": int(time.time())}))
-    tmp.replace(ROSTER_FILE)
-    self.send(200, "ok", "text/plain")
-
-
-Handler.put_roster = _put_roster
+    def put_roster(self, token):
+        if not hmac.compare_digest(token.encode(), ROSTER_TOKEN.encode()):
+            return self.send(401, "unauthorized", "text/plain")
+        length = int(self.headers.get("Content-Length") or 0)
+        if not 0 < length <= 200_000:
+            return self.send(413, "bad size", "text/plain")
+        try:
+            ids = json.loads(self.rfile.read(length))["telegram_ids"]
+            assert isinstance(ids, list) and all(isinstance(i, int) and i > 0 for i in ids)
+        except Exception:
+            return self.send(400, "not a valid roster", "text/plain")
+        ROSTER_FILE.parent.mkdir(parents=True, exist_ok=True)
+        tmp = ROSTER_FILE.with_suffix(".tmp")
+        tmp.write_text(json.dumps({"telegram_ids": sorted(set(ids)), "received": int(time.time())}))
+        tmp.replace(ROSTER_FILE)
+        self.send(200, "ok", "text/plain")
 
 
 if __name__ == "__main__":
