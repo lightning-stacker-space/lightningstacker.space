@@ -16,12 +16,18 @@ Optional env vars:
   DATA_FILE       default: /var/lib/lss-members/data.json
   SMTP_PORT       default: 465 (implicit TLS)
   SESSION_DAYS    default: 30
-  TG_BOT_TOKEN, TG_BOT_NAME, TG_CHAT_ID, PUBLIC_URL
-                  set all four to offer "Log in with Telegram": the bot's
-                  token, its username without @, and the id of the group whose
-                  members may log in (the bot must be in that group, and its
-                  login domain must be set to this site with BotFather /setdomain);
-                  PUBLIC_URL is this site's address, e.g. https://lss.example.org
+  TG_BOT_TOKEN, TG_BOT_NAME, PUBLIC_URL
+                  set all three to offer "Log in with Telegram": the bot's
+                  token, its username without @ (its login domain must be set
+                  to this site with BotFather /setdomain), and this site's
+                  address, e.g. https://lss.example.org. Who may log in comes
+                  from one of:
+  ROSTER_TOKEN    long random string; the community bot uploads the Telegram
+                  ids of active members with it (PUT /roster). Once a roster
+                  has arrived it alone decides.
+  TG_CHAT_ID      id of a Telegram group whose members may log in (the login
+                  bot must be in that group). Used only while no roster exists.
+  ROSTER_FILE     default: roster.json next to DATA_FILE
   DEV_MODE        1 = print codes to the log instead of sending mail,
                   and do not mark the cookie Secure (local testing only)
 
@@ -32,6 +38,7 @@ Routes:
   GET  /data.json  funds data (logged-in members only)
   PUT  /data       upload data.json (Authorization: Bearer UPLOAD_TOKEN)
   GET  /tg        Telegram login callback (signed by Telegram)
+  PUT  /roster    upload {"telegram_ids": [...]} (Authorization: Bearer ROSTER_TOKEN)
   GET  /logout
 """
 import hashlib
@@ -62,7 +69,9 @@ TG_BOT_NAME  = os.environ.get("TG_BOT_NAME", "").lstrip("@")
 TG_CHAT_ID   = os.environ.get("TG_CHAT_ID", "")
 TG_API       = os.environ.get("TG_API", "https://api.telegram.org")   # override only in tests
 PUBLIC_URL   = os.environ.get("PUBLIC_URL", "").rstrip("/")
-TG_ENABLED   = bool(TG_TOKEN and TG_BOT_NAME and TG_CHAT_ID and PUBLIC_URL)
+ROSTER_TOKEN = os.environ.get("ROSTER_TOKEN", "")
+ROSTER_FILE  = Path(os.environ.get("ROSTER_FILE", DATA_FILE.with_name("roster.json")))
+TG_ENABLED   = bool(TG_TOKEN and TG_BOT_NAME and PUBLIC_URL and (TG_CHAT_ID or ROSTER_TOKEN))
 
 TG_AUTH_MAX_AGE = 600     # accept a Telegram login signed in the last 10 minutes
 TG_MEMBER_TTL   = 900     # re-ask Telegram about group membership every 15 minutes
@@ -72,8 +81,10 @@ SEND_INTERVAL = 60        # seconds between codes for one email
 IP_LIMIT      = 20        # login/verify requests per IP per 10 minutes
 MAX_UPLOAD    = 2_000_000
 
-if len(SECRET) < 32 or len(UPLOAD_TOKEN) < 32:
-    raise SystemExit("SESSION_SECRET and UPLOAD_TOKEN must be at least 32 characters")
+if len(SECRET) < 32 or len(UPLOAD_TOKEN) < 32 or (ROSTER_TOKEN and len(ROSTER_TOKEN) < 32):
+    raise SystemExit("SESSION_SECRET, UPLOAD_TOKEN and ROSTER_TOKEN must be at least 32 characters")
+if ROSTER_TOKEN and hmac.compare_digest(ROSTER_TOKEN, UPLOAD_TOKEN):
+    raise SystemExit("ROSTER_TOKEN and UPLOAD_TOKEN must differ")
 
 codes = {}     # email -> {"hash": bytes, "exp": float, "tries": int, "sent": float}
 ip_hits = {}   # ip -> [timestamps]
@@ -135,7 +146,21 @@ def tg_verify(params):
     return user_id
 
 
+def roster_ids():
+    """Telegram ids from the uploaded roster, or None if none has arrived."""
+    try:
+        ids = json.loads(ROSTER_FILE.read_text())["telegram_ids"]
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+    return {str(i) for i in ids} if isinstance(ids, list) else None
+
+
 def tg_is_member(user_id):
+    roster = roster_ids()
+    if roster is not None:
+        return user_id in roster
+    if not TG_CHAT_ID:
+        return False
     now = time.time()
     cached = tg_cache.get(user_id)
     if cached and now - cached[1] < TG_MEMBER_TTL:
@@ -344,9 +369,12 @@ class Handler(BaseHTTPRequestHandler):
         self.page(403, VERIFY_FORM.format(email=safe, note='<p class="note">Código incorrecto o vencido.</p>'))
 
     def do_PUT(self):
-        if urllib.parse.urlparse(self.path).path != "/data":
-            return self.send(404, "not found", "text/plain")
+        path = urllib.parse.urlparse(self.path).path
         token = (self.headers.get("Authorization") or "").removeprefix("Bearer ").strip()
+        if path == "/roster" and ROSTER_TOKEN:
+            return self.put_roster(token)
+        if path != "/data":
+            return self.send(404, "not found", "text/plain")
         if not hmac.compare_digest(token.encode(), UPLOAD_TOKEN.encode()):
             return self.send(401, "unauthorized", "text/plain")
         length = int(self.headers.get("Content-Length") or 0)
@@ -363,6 +391,27 @@ class Handler(BaseHTTPRequestHandler):
         tmp.write_bytes(raw)
         tmp.replace(DATA_FILE)
         self.send(200, "ok", "text/plain")
+
+
+def _put_roster(self, token):
+    if not hmac.compare_digest(token.encode(), ROSTER_TOKEN.encode()):
+        return self.send(401, "unauthorized", "text/plain")
+    length = int(self.headers.get("Content-Length") or 0)
+    if not 0 < length <= 200_000:
+        return self.send(413, "bad size", "text/plain")
+    try:
+        ids = json.loads(self.rfile.read(length))["telegram_ids"]
+        assert isinstance(ids, list) and all(isinstance(i, int) and i > 0 for i in ids)
+    except Exception:
+        return self.send(400, "not a valid roster", "text/plain")
+    ROSTER_FILE.parent.mkdir(parents=True, exist_ok=True)
+    tmp = ROSTER_FILE.with_suffix(".tmp")
+    tmp.write_text(json.dumps({"telegram_ids": sorted(set(ids)), "received": int(time.time())}))
+    tmp.replace(ROSTER_FILE)
+    self.send(200, "ok", "text/plain")
+
+
+Handler.put_roster = _put_roster
 
 
 if __name__ == "__main__":
