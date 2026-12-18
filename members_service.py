@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """
 Members-only funds dashboard for lightningstacker.space
-Login by one-time email code for addresses on a members list.
+Login by one-time email code for addresses on a members list, and/or
+by Telegram for accounts that are in the community's Telegram group.
 Reads config from environment variables — never hardcode secrets.
 
 Required env vars:
@@ -15,6 +16,12 @@ Optional env vars:
   DATA_FILE       default: /var/lib/lss-members/data.json
   SMTP_PORT       default: 465 (implicit TLS)
   SESSION_DAYS    default: 30
+  TG_BOT_TOKEN, TG_BOT_NAME, TG_CHAT_ID, PUBLIC_URL
+                  set all four to offer "Log in with Telegram": the bot's
+                  token, its username without @, and the id of the group whose
+                  members may log in (the bot must be in that group, and its
+                  login domain must be set to this site with BotFather /setdomain);
+                  PUBLIC_URL is this site's address, e.g. https://lss.example.org
   DEV_MODE        1 = print codes to the log instead of sending mail,
                   and do not mark the cookie Secure (local testing only)
 
@@ -24,6 +31,7 @@ Routes:
   POST /verify     email + code -> session cookie
   GET  /data.json  funds data (logged-in members only)
   PUT  /data       upload data.json (Authorization: Bearer UPLOAD_TOKEN)
+  GET  /tg        Telegram login callback (signed by Telegram)
   GET  /logout
 """
 import hashlib
@@ -36,6 +44,7 @@ import smtplib
 import ssl
 import time
 import urllib.parse
+import urllib.request
 from email.message import EmailMessage
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -48,7 +57,15 @@ DATA_FILE    = Path(os.environ.get("DATA_FILE", "/var/lib/lss-members/data.json"
 SESSION_DAYS = int(os.environ.get("SESSION_DAYS", 30))
 DEV_MODE     = os.environ.get("DEV_MODE") == "1"
 HERE         = Path(__file__).resolve().parent
+TG_TOKEN     = os.environ.get("TG_BOT_TOKEN", "")
+TG_BOT_NAME  = os.environ.get("TG_BOT_NAME", "").lstrip("@")
+TG_CHAT_ID   = os.environ.get("TG_CHAT_ID", "")
+TG_API       = os.environ.get("TG_API", "https://api.telegram.org")   # override only in tests
+PUBLIC_URL   = os.environ.get("PUBLIC_URL", "").rstrip("/")
+TG_ENABLED   = bool(TG_TOKEN and TG_BOT_NAME and TG_CHAT_ID and PUBLIC_URL)
 
+TG_AUTH_MAX_AGE = 600     # accept a Telegram login signed in the last 10 minutes
+TG_MEMBER_TTL   = 900     # re-ask Telegram about group membership every 15 minutes
 CODE_TTL      = 600       # a code is valid for 10 minutes
 CODE_TRIES    = 5         # wrong guesses before the code is dropped
 SEND_INTERVAL = 60        # seconds between codes for one email
@@ -60,6 +77,7 @@ if len(SECRET) < 32 or len(UPLOAD_TOKEN) < 32:
 
 codes = {}     # email -> {"hash": bytes, "exp": float, "tries": int, "sent": float}
 ip_hits = {}   # ip -> [timestamps]
+tg_cache = {}  # telegram user id -> (is_member, checked_at)
 
 
 def members():
@@ -92,9 +110,54 @@ def session_email(cookie_header):
             return None
         if not exp.isdigit() or int(exp) < time.time():
             return None
-        # Removing someone from the members file ends their session.
+        # Removing someone from the members file, or their leaving the
+        # Telegram group, ends their session.
+        if email.startswith("tg:"):
+            return email if TG_ENABLED and tg_is_member(email[3:]) else None
         return email if email in members() else None
     return None
+
+
+def tg_verify(params):
+    """Check Telegram's signature on login data. Returns the user id or None."""
+    given = params.get("hash", "")
+    fields = {k: v for k, v in params.items() if k != "hash"}
+    user_id, auth_date = fields.get("id", ""), fields.get("auth_date", "")
+    if not (user_id.isdigit() and auth_date.isdigit()):
+        return None
+    check = "\n".join(f"{k}={fields[k]}" for k in sorted(fields))
+    key = hashlib.sha256(TG_TOKEN.encode()).digest()
+    want = hmac.new(key, check.encode(), hashlib.sha256).hexdigest()
+    if not hmac.compare_digest(want, given):
+        return None
+    if abs(time.time() - int(auth_date)) > TG_AUTH_MAX_AGE:
+        return None
+    return user_id
+
+
+def tg_is_member(user_id):
+    now = time.time()
+    cached = tg_cache.get(user_id)
+    if cached and now - cached[1] < TG_MEMBER_TTL:
+        return cached[0]
+    url = (f"{TG_API}/bot{TG_TOKEN}/getChatMember?"
+           + urllib.parse.urlencode({"chat_id": TG_CHAT_ID, "user_id": user_id}))
+    try:
+        with urllib.request.urlopen(url, timeout=10) as r:
+            m = json.load(r).get("result", {})
+        ok = m.get("status") in ("creator", "administrator", "member") or (
+            m.get("status") == "restricted" and m.get("is_member") is True)
+    except Exception as e:
+        # Telegram answers 400 for an account it has never seen in the group.
+        # Never log the URL: it contains the bot token.
+        print(f"telegram membership check for {user_id}: {type(e).__name__}", flush=True)
+        if cached:            # Telegram unreachable: keep the last answer for now
+            return cached[0]
+        ok = False
+    if len(tg_cache) > 10000:
+        tg_cache.clear()
+    tg_cache[user_id] = (ok, now)
+    return ok
 
 
 def code_hash(email, code):
@@ -166,7 +229,11 @@ p.note{{color:#999;font-size:.9rem}}
 
 LOGIN_FORM = """<p>Solo para miembros. Escribe tu correo y te enviamos un código.</p>
 <form method="post" action="login"><input type="email" name="email" placeholder="correo" required autofocus>
-<button>Enviar código</button></form>{note}"""
+<button>Enviar código</button></form>{note}{tg}"""
+
+TG_BUTTON = """<p class="note">O entra con tu cuenta de Telegram, si estás en el grupo:</p>
+<script async src="https://telegram.org/js/telegram-widget.js?22" data-telegram-login="{bot}"
+ data-size="large" data-auth-url="{url}/tg" data-request-access="write"></script>"""
 
 VERIFY_FORM = """<p>Si <b>{email}</b> está en la lista de miembros, le enviamos un código. Vence en 10 minutos.</p>
 <form method="post" action="verify"><input type="hidden" name="email" value="{email}">
@@ -210,8 +277,19 @@ class Handler(BaseHTTPRequestHandler):
         raw = self.rfile.read(length).decode("utf-8", "replace")
         return {k: v[0].strip() for k, v in urllib.parse.parse_qs(raw).items()}
 
+    def login_form(self, note=""):
+        tg = TG_BUTTON.format(bot=html.escape(TG_BOT_NAME, quote=True), url=html.escape(PUBLIC_URL, quote=True)) if TG_ENABLED else ""
+        return LOGIN_FORM.format(note=note, tg=tg)
+
+    def set_session(self, who):
+        secure = "" if DEV_MODE else " Secure;"
+        cookie = (f"lss_session={urllib.parse.quote(make_session(who))}; Path=/; "
+                  f"Max-Age={SESSION_DAYS * 86400}; HttpOnly;{secure} SameSite=Lax")
+        self.send(303, "", headers=[("Location", "./"), ("Set-Cookie", cookie)])
+
     def do_GET(self):
-        path = urllib.parse.urlparse(self.path).path
+        parsed = urllib.parse.urlparse(self.path)
+        path = parsed.path
         user = session_email(self.headers.get("Cookie"))
         if path == "/logout":
             self.send(303, "", headers=[("Location", "./"),
@@ -227,7 +305,18 @@ class Handler(BaseHTTPRequestHandler):
             if user:
                 self.send(200, (HERE / "members_dashboard.html").read_bytes())
             else:
-                self.page(200, LOGIN_FORM.format(note=""))
+                self.page(200, self.login_form())
+        elif path == "/tg" and TG_ENABLED:
+            if not ip_allowed(self.client_ip()):
+                return self.page(429, '<p>Demasiados intentos. Espera unos minutos.</p>')
+            params = {k: v[0] for k, v in urllib.parse.parse_qs(parsed.query).items()}
+            user_id = tg_verify(params)
+            if not user_id:
+                return self.page(403, self.login_form('<p class="note">No se pudo verificar el inicio con Telegram.</p>'))
+            tg_cache.pop(user_id, None)      # always ask Telegram afresh at login
+            if not tg_is_member(user_id):
+                return self.page(403, self.login_form('<p class="note">Esa cuenta de Telegram no está en el grupo.</p>'))
+            self.set_session(f"tg:{user_id}")
         else:
             self.send(404, "not found", "text/plain")
 
@@ -241,8 +330,8 @@ class Handler(BaseHTTPRequestHandler):
         email = f.get("email", "").lower()[:254]
         safe = html.escape(email, quote=True)
         if path == "/login":
-            if "@" not in email:
-                return self.page(400, LOGIN_FORM.format(note='<p class="note">Correo no válido.</p>'))
+            if "@" not in email or email.startswith("tg:"):
+                return self.page(400, self.login_form('<p class="note">Correo no válido.</p>'))
             if email in members():
                 try:
                     send_code(email)
@@ -250,11 +339,8 @@ class Handler(BaseHTTPRequestHandler):
                     print(f"mail error for {email}: {e!r}", flush=True)
             # Same answer whether or not the email is on the list.
             return self.page(200, VERIFY_FORM.format(email=safe, note=""))
-        if email in members() and check_code(email, f.get("code", "")):
-            secure = "" if DEV_MODE else " Secure;"
-            cookie = (f"lss_session={urllib.parse.quote(make_session(email))}; Path=/; "
-                      f"Max-Age={SESSION_DAYS * 86400}; HttpOnly;{secure} SameSite=Lax")
-            return self.send(303, "", headers=[("Location", "./"), ("Set-Cookie", cookie)])
+        if not email.startswith("tg:") and email in members() and check_code(email, f.get("code", "")):
+            return self.set_session(email)
         self.page(403, VERIFY_FORM.format(email=safe, note='<p class="note">Código incorrecto o vencido.</p>'))
 
     def do_PUT(self):
