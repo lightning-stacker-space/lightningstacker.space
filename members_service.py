@@ -356,7 +356,7 @@ def ip_allowed(ip):
 
 T = {
     "es": {
-        "title": "Fondos · Lightning Stacker Space", "h1": "Fondos de Lightning Stacker Space",
+        "title": "Carteras · Lightning Stacker Space", "h1": "Carteras Lightning de la comunidad",
         "other_lang": "en", "other_name": "English",
         "intro": "Solo para miembros. Escribe tu correo y te enviamos un código.",
         "email_ph": "correo", "send_code": "Enviar código",
@@ -384,7 +384,7 @@ T = {
         "bot_expired_short": "Este enlace ya venció.",
     },
     "en": {
-        "title": "Funds · Lightning Stacker Space", "h1": "Lightning Stacker Space funds",
+        "title": "Wallets · Lightning Stacker Space", "h1": "Community Lightning wallets",
         "other_lang": "es", "other_name": "Español",
         "intro": "Members only. Enter your email and we will send you a code.",
         "email_ph": "email", "send_code": "Send code",

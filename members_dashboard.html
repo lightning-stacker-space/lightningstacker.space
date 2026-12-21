@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Fondos · Lightning Stacker Space</title>
+<title>Carteras · Lightning Stacker Space</title>
 <style>
 :root{--bg:#0d0d0d;--fg:#e8e8e8;--mut:#999;--line:#2a2a2a;--card:#161616;--in:#6fcf97;--out:#f08a72;--acc:#f7931a;color-scheme:dark}
 *{box-sizing:border-box}
@@ -32,8 +32,8 @@ footer{color:var(--mut);font-size:.85rem;margin-top:28px;max-width:62ch}
 <body>
 <main>
 <p class="lang"><a id="lang" href="./?lang=en">English</a></p>
-<h1 id="h1">Fondos de Lightning Stacker Space</h1>
-<p class="lead" id="lead">Saldos y movimientos de las carteras de la comunidad, en sats. Solo lectura: esta página se genera a partir del libro contable y no permite mover fondos.</p>
+<h1 id="h1">Carteras Lightning de la comunidad</h1>
+<p class="lead" id="lead">Saldos y movimientos de las carteras LNbits de la comunidad (BTCLNGDL y BitDevs), en sats. No es la contabilidad completa del espacio: renta, cuotas por otros medios y depósito se llevan aparte. Solo lectura: esta página no permite mover fondos.</p>
 <p class="total" id="total">…</p>
 <div id="wallets"></div>
 <footer><span id="foot"></span> <a id="out" href="logout" style="color:inherit">Salir</a></footer>
@@ -41,14 +41,14 @@ footer{color:var(--mut);font-size:.85rem;margin-top:28px;max-width:62ch}
 <script>
 const L = document.documentElement.lang === 'en' ? 'en' : 'es';
 const S = {
-  es: {title: 'Fondos · Lightning Stacker Space', h1: 'Fondos de Lightning Stacker Space',
-       lead: 'Saldos y movimientos de las carteras de la comunidad, en sats. Solo lectura: esta página se genera a partir del libro contable y no permite mover fondos.',
-       total: 'sats en total', date: 'Fecha', memo: 'Concepto', out: 'Salir', other: ['en', 'English'],
+  es: {title: 'Carteras · Lightning Stacker Space', h1: 'Carteras Lightning de la comunidad',
+       lead: 'Saldos y movimientos de las carteras LNbits de la comunidad (BTCLNGDL y BitDevs), en sats. No es la contabilidad completa del espacio: renta, cuotas por otros medios y depósito se llevan aparte. Solo lectura: esta página no permite mover fondos.',
+       total: 'sats en estas carteras', date: 'Fecha', memo: 'Concepto', out: 'Salir', other: ['en', 'English'],
        updated: 'Actualizado: ', backing: ' UTC. Los fondos que respaldan estos saldos están en custodia fuera de línea.',
        fail: 'No se pudieron cargar los datos.', nf: 'es-MX'},
-  en: {title: 'Funds · Lightning Stacker Space', h1: 'Lightning Stacker Space funds',
-       lead: 'Balances and payments of the community wallets, in sats. Read-only: this page is generated from the ledger and cannot move funds.',
-       total: 'sats in total', date: 'Date', memo: 'Memo', out: 'Log out', other: ['es', 'Español'],
+  en: {title: 'Wallets · Lightning Stacker Space', h1: 'Community Lightning wallets',
+       lead: 'Balances and payments of the community's LNbits wallets (BTCLNGDL and BitDevs), in sats. This is not the space's full accounts: rent, dues paid other ways and the deposit are tracked separately. Read-only: this page cannot move funds.',
+       total: 'sats in these wallets', date: 'Date', memo: 'Memo', out: 'Log out', other: ['es', 'Español'],
        updated: 'Updated: ', backing: ' UTC. The funds backing these balances are held offline.',
        fail: 'The data could not be loaded.', nf: 'en-US'},
 }[L];
