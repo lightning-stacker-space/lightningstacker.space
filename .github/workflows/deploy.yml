@@ -25,6 +25,10 @@ jobs:
           rsync -avz --delete \
             --exclude='lnurl_service.py' \
             --exclude='lnurl.service' \
+            --exclude='members_service.py' \
+            --exclude='members_publish.py' \
+            --exclude='members_dashboard.html' \
+            --exclude='members.service' \
             --exclude='.env*' \
             --exclude='.git*' \
             --exclude='*.md' \

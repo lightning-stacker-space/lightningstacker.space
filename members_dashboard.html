@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Carteras · Lightning Stacker Space</title>
+<style>
+:root{--bg:#0d0d0d;--fg:#e8e8e8;--mut:#999;--line:#2a2a2a;--card:#161616;--in:#6fcf97;--out:#f08a72;--acc:#f7931a;color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.5 'Courier New',monospace}
+main{max-width:860px;margin:0 auto;padding:32px max(16px,env(safe-area-inset-right)) 48px max(16px,env(safe-area-inset-left))}
+h1{color:var(--acc);font-size:1.6rem;margin:0 0 4px;text-wrap:balance}
+h2{font-size:1.1rem;margin:0}
+p.lead{color:var(--mut);margin:0 0 24px;max-width:62ch}
+.total{font-size:2.2rem;font-weight:700;font-variant-numeric:tabular-nums;margin:0}
+.total small{font-size:1rem;font-weight:400;color:var(--mut)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:18px;margin:18px 0}
+.head{display:flex;justify-content:space-between;align-items:baseline;gap:12px;flex-wrap:wrap}
+.bal{font-weight:700;font-variant-numeric:tabular-nums}
+.scroll{overflow-x:auto;margin-top:10px}
+table{border-collapse:collapse;width:100%;font-size:.93rem}
+th,td{text-align:left;padding:7px 10px 7px 0;border-top:1px solid var(--line);vertical-align:top}
+th{color:var(--mut);font-weight:500;font-size:.8rem;text-transform:uppercase;letter-spacing:.04em;border-top:0}
+td.n,th.n{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums;padding-right:0}
+td.d{white-space:nowrap;color:var(--mut)}
+.in{color:var(--in)}.out{color:var(--out)}
+.tag{font-size:.75rem;color:var(--acc);border:1px solid var(--line);border-radius:4px;padding:0 5px;margin-right:6px}
+p.lang{text-align:right;font-size:.85rem;margin:0}p.lang a{color:var(--mut)}
+footer{color:var(--mut);font-size:.85rem;margin-top:28px;max-width:62ch}
+</style>
+</head>
+<body>
+<main>
+<p class="lang"><a id="lang" href="./?lang=en">English</a></p>
+<h1 id="h1">Carteras Lightning de la comunidad</h1>
+<p class="lead" id="lead">Saldos y movimientos de las carteras LNbits de la comunidad (BTCLNGDL y BitDevs), en sats. No es la contabilidad completa del espacio: renta, cuotas por otros medios y depósito se llevan aparte. Solo lectura: esta página no permite mover fondos.</p>
+<p class="total" id="total">…</p>
+<div id="wallets"></div>
+<footer><span id="foot"></span> <a id="out" href="logout" style="color:inherit">Salir</a></footer>
+</main>
+<script>
+const L = document.documentElement.lang === 'en' ? 'en' : 'es';
+const S = {
+  es: {title: 'Carteras · Lightning Stacker Space', h1: 'Carteras Lightning de la comunidad',
+       lead: 'Saldos y movimientos de las carteras LNbits de la comunidad (BTCLNGDL y BitDevs), en sats. No es la contabilidad completa del espacio: renta, cuotas por otros medios y depósito se llevan aparte. Solo lectura: esta página no permite mover fondos.',
+       total: 'sats en estas carteras', date: 'Fecha', memo: 'Concepto', out: 'Salir', other: ['en', 'English'],
+       updated: 'Actualizado: ', backing: ' UTC. Estos saldos están en LNbits (fondos en línea), respaldados por fondos que el operador del nodo guarda en custodia en frío.',
+       fail: 'No se pudieron cargar los datos.', nf: 'es-MX'},
+  en: {title: 'Wallets · Lightning Stacker Space', h1: 'Community Lightning wallets',
+       lead: "Balances and payments of the community's LNbits wallets (BTCLNGDL and BitDevs), in sats. This is not the space's full accounts: rent, dues paid other ways and the deposit are tracked separately. Read-only: this page cannot move funds.",
+       total: 'sats in these wallets', date: 'Date', memo: 'Memo', out: 'Log out', other: ['es', 'Español'],
+       updated: 'Updated: ', backing: ' UTC. These balances sit in LNbits (hot funds), backed by funds the node operator holds in cold storage.',
+       fail: 'The data could not be loaded.', nf: 'en-US'},
+}[L];
+document.title = S.title;
+document.getElementById('h1').textContent = S.h1;
+document.getElementById('lead').textContent = S.lead;
+document.getElementById('out').textContent = S.out;
+const lg = document.getElementById('lang'); lg.href = './?lang=' + S.other[0]; lg.lang = S.other[0]; lg.textContent = S.other[1];
+const nf = new Intl.NumberFormat(S.nf, {maximumFractionDigits: 0});
+const el = (t, c, s) => { const e = document.createElement(t); if (c) e.className = c; if (s != null) e.textContent = s; return e; };
+fetch('data.json', {cache: 'no-store'}).then(r => r.json()).then(d => {
+  const sum = d.wallets.reduce((a, w) => a + w.balance_sat, 0);
+  const t = document.getElementById('total'); t.textContent = nf.format(Math.floor(sum)) + ' '; t.append(el('small', '', S.total));
+  const root = document.getElementById('wallets');
+  for (const w of d.wallets) {
+    const card = el('section', 'card'), head = el('div', 'head');
+    head.append(el('h2', '', w.name), el('span', 'bal', nf.format(Math.floor(w.balance_sat)) + ' sats'));
+    const tb = el('table'), hr = el('tr');
+    hr.append(el('th', '', S.date), el('th', '', S.memo), el('th', 'n', 'Sats'));
+    tb.append(hr);
+    for (const p of w.payments) {
+      const tr = el('tr'), memo = el('td');
+      if (p.tag) memo.append(el('span', 'tag', p.tag));
+      memo.append(document.createTextNode(p.memo || '—'));
+      const amt = el('td', 'n ' + (p.sat < 0 ? 'out' : 'in'), (p.sat < 0 ? '−' : '+') + nf.format(Math.abs(Math.round(p.sat))));
+      tr.append(el('td', 'd', (p.time || '').slice(0, 10)), memo, amt);
+      tb.append(tr);
+    }
+    const sc = el('div', 'scroll'); sc.append(tb);
+    card.append(head, sc); root.append(card);
+  }
+  document.getElementById('foot').textContent = S.updated + (d.updated || '').replace('T', ' ').slice(0, 16) + S.backing;
+}).catch(() => { document.getElementById('total').textContent = S.fail; });
+</script>
+</body>
+</html>
