@@ -44,12 +44,12 @@ const S = {
   es: {title: 'Carteras · Lightning Stacker Space', h1: 'Carteras Lightning de la comunidad',
        lead: 'Saldos y movimientos de las carteras LNbits de la comunidad (BTCLNGDL y BitDevs), en sats. No es la contabilidad completa del espacio: renta, cuotas por otros medios y depósito se llevan aparte. Solo lectura: esta página no permite mover fondos.',
        total: 'sats en estas carteras', date: 'Fecha', memo: 'Concepto', out: 'Salir', other: ['en', 'English'],
-       updated: 'Actualizado: ', backing: ' UTC. Los fondos que respaldan estos saldos están en custodia fuera de línea.',
+       updated: 'Actualizado: ', backing: ' UTC. Estos saldos están en LNbits (fondos en línea), respaldados por fondos que el operador del nodo guarda en custodia en frío.',
        fail: 'No se pudieron cargar los datos.', nf: 'es-MX'},
   en: {title: 'Wallets · Lightning Stacker Space', h1: 'Community Lightning wallets',
-       lead: 'Balances and payments of the community's LNbits wallets (BTCLNGDL and BitDevs), in sats. This is not the space's full accounts: rent, dues paid other ways and the deposit are tracked separately. Read-only: this page cannot move funds.',
+       lead: "Balances and payments of the community's LNbits wallets (BTCLNGDL and BitDevs), in sats. This is not the space's full accounts: rent, dues paid other ways and the deposit are tracked separately. Read-only: this page cannot move funds.",
        total: 'sats in these wallets', date: 'Date', memo: 'Memo', out: 'Log out', other: ['es', 'Español'],
-       updated: 'Updated: ', backing: ' UTC. The funds backing these balances are held offline.',
+       updated: 'Updated: ', backing: ' UTC. These balances sit in LNbits (hot funds), backed by funds the node operator holds in cold storage.',
        fail: 'The data could not be loaded.', nf: 'en-US'},
 }[L];
 document.title = S.title;
